@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My Media Hub</title>
+<link rel="stylesheet" href="style.css" />
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="logo">✦ MediaHub</div>
+  <div class="nav-right">
+    <button class="btn-admin" onclick="openAdmin()">⚙ Host Panel</button>
+  </div>
+</nav>
+
+<!-- HERO / SEARCH -->
+<section class="hero">
+  <h1>Everything in<br><span>one place</span></h1>
+  <p>Browse videos, photos and posts. Search for anything you want to watch or read.</p>
+  <div class="search-wrap">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" id="searchInput" placeholder="Search videos, photos, posts…" oninput="renderGrid()" />
+  </div>
+  <div class="filter-tabs">
+    <button class="tab active" onclick="setFilter('all',this)">All</button>
+    <button class="tab" onclick="setFilter('video',this)">Videos</button>
+    <button class="tab" onclick="setFilter('photo',this)">Photos</button>
+    <button class="tab" onclick="setFilter('post',this)">Posts</button>
+  </div>
+</section>
+
+<!-- MAIN GRID -->
+<section class="grid-section">
+  <div class="grid" id="grid"></div>
+</section>
+
+<!-- VIEW MODAL -->
+<div class="modal-bg" id="viewModal" onclick="closeIfBg(event,'viewModal')">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('viewModal')">✕</button>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<!-- ADMIN MODAL -->
+<div class="modal-bg admin-modal" id="adminModal" onclick="closeIfBg(event,'adminModal')">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('adminModal')">✕</button>
+    <div id="adminContent"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
