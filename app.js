@@ -1,37 +1,26 @@
-// ════════════════════════════════════════════════
-//   MediaHub — app.js
-//   All logic: data, rendering, admin, upload
-// ════════════════════════════════════════════════
+// ════════════════
+// MediaHub — app.js with Firestore sync
+// ════════════════
 
-const STORAGE_KEY = 'mediahub_items';   // localStorage key for content
-const PASS_KEY    = 'mediahub_pass';    // localStorage key for password
-const SESSION_KEY = 'mediahub_auth';    // sessionStorage key for login state
-const DEFAULT_PASS = 'host1234';        // ← change this to your own password
+const PASS_KEY = 'mediahub_pass';
+const SESSION_KEY = 'mediahub_auth';
+const DEFAULT_PASS = 'host1234';
+
+// Firestore collection ref + live data cache
+const postsCol = window.fs.collection(window.db, "posts");
+let items = [];
 
 // ── DATA HELPERS ────────────────────────────────
-
-function getItems() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-  catch { return []; }
-}
-
-function saveItems(arr) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
-}
-
 function getPass() {
   return localStorage.getItem(PASS_KEY) || DEFAULT_PASS;
 }
-
 function isAuthed() {
   return sessionStorage.getItem(SESSION_KEY) === '1';
 }
 
 // ── FILTER STATE ────────────────────────────────
-
 let activeFilter = 'all';
-
-function setFilter(f, el) {
+window.setFilter = function(f, el) {
   activeFilter = f;
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   el.classList.add('active');
@@ -39,16 +28,15 @@ function setFilter(f, el) {
 }
 
 // ── RENDER GRID ─────────────────────────────────
-
 function renderGrid() {
   const q = document.getElementById('searchInput').value.trim().toLowerCase();
-  let items = getItems().slice().reverse(); // newest first
+  let filtered = items.slice();
 
-  if (activeFilter !== 'all') {
-    items = items.filter(i => i.type === activeFilter);
+  if (activeFilter!== 'all') {
+    filtered = filtered.filter(i => i.type === activeFilter);
   }
   if (q) {
-    items = items.filter(i =>
+    filtered = filtered.filter(i =>
       i.title.toLowerCase().includes(q) ||
       (i.desc && i.desc.toLowerCase().includes(q))
     );
@@ -56,23 +44,23 @@ function renderGrid() {
 
   const grid = document.getElementById('grid');
 
-  if (!items.length) {
+  if (!filtered.length) {
     grid.innerHTML = `
       <div class="empty">
         <div class="empty-icon">🔍</div>
-        <h3>${q ? 'No results found' : 'No content yet'}</h3>
-        <p>${q ? 'Try different keywords.' : 'The host has not uploaded anything yet.'}</p>
+        <h3>${q? 'No results found' : 'No content yet'}</h3>
+        <p>${q? 'Try different keywords.' : 'The host has not uploaded anything yet.'}</p>
       </div>`;
     return;
   }
 
-  grid.innerHTML = items.map(item => `
+  grid.innerHTML = filtered.map(item => `
     <div class="card" onclick="openItem('${item.id}')">
       ${buildThumb(item, 'card-thumb')}
       <div class="card-body">
         <span class="card-tag ${item.type}">${item.type}</span>
         <div class="card-title">${esc(item.title)}</div>
-        ${item.desc ? `<div class="card-desc">${esc(item.desc)}</div>` : ''}
+        ${item.desc? `<div class="card-desc">${esc(item.desc)}</div>` : ''}
         <div class="card-date">${fmtDate(item.date)}</div>
       </div>
     </div>
@@ -90,9 +78,8 @@ function buildThumb(item, cls) {
 }
 
 // ── VIEW ITEM MODAL ──────────────────────────────
-
-function openItem(id) {
-  const item = getItems().find(i => i.id === id);
+window.openItem = function(id) {
+  const item = items.find(i => i.id === id);
   if (!item) return;
 
   let mediaHtml = '';
@@ -106,14 +93,13 @@ function openItem(id) {
     <div class="modal-title">${esc(item.title)}</div>
     <div class="modal-date">${fmtDate(item.date)}</div>
     ${mediaHtml}
-    ${item.desc ? `<div class="modal-body">${esc(item.desc)}</div>` : ''}
+    ${item.desc? `<div class="modal-body">${esc(item.desc)}</div>` : ''}
   `;
   openModal('viewModal');
 }
 
 // ── ADMIN PANEL ──────────────────────────────────
-
-function openAdmin() {
+window.openAdmin = function() {
   if (isAuthed()) showAdminPanel();
   else showLoginForm();
   openModal('adminModal');
@@ -133,7 +119,7 @@ function showLoginForm() {
     </div>`;
 }
 
-function doLogin() {
+window.doLogin = function() {
   const val = document.getElementById('pwInput').value;
   if (val === getPass()) {
     sessionStorage.setItem(SESSION_KEY, '1');
@@ -151,19 +137,18 @@ function showAdminPanel() {
 }
 
 function renderAdminShell() {
-  const count = getItems().length;
   document.getElementById('adminContent').innerHTML = `
     <div class="panel-title">Host Panel</div>
     <div class="admin-tabs">
-      <button class="admin-tab ${adminView==='upload' ?'active':''}" onclick="switchAdmin('upload')">Upload</button>
-      <button class="admin-tab ${adminView==='manage' ?'active':''}" onclick="switchAdmin('manage')">Manage (${count})</button>
+      <button class="admin-tab ${adminView==='upload'?'active':''}" onclick="switchAdmin('upload')">Upload</button>
+      <button class="admin-tab ${adminView==='manage'?'active':''}" onclick="switchAdmin('manage')">Manage (${items.length})</button>
       <button class="admin-tab ${adminView==='settings'?'active':''}" onclick="switchAdmin('settings')">Settings</button>
     </div>
     <div id="adminBody"></div>
   `;
 }
 
-function switchAdmin(v) {
+window.switchAdmin = function(v) {
   adminView = v;
   renderAdminShell();
   renderAdminBody();
@@ -172,7 +157,6 @@ function switchAdmin(v) {
 function renderAdminBody() {
   const el = document.getElementById('adminBody');
 
-  // ── UPLOAD TAB ──
   if (adminView === 'upload') {
     el.innerHTML = `
       <div class="form-group">
@@ -200,16 +184,13 @@ function renderAdminBody() {
              ondrop="handleDrop(event)">
           <input type="file" id="uFile" accept="video/*,image/*"
                  onchange="showFileName(this)" />
-          <div>Click to browse or drag &amp; drop</div>
+          <div>Click to browse or drag & drop</div>
           <div class="file-name" id="uFileName"></div>
         </div>
       </div>
       <button class="btn-primary" onclick="doUpload()">Publish</button>
     `;
-
-  // ── MANAGE TAB ──
   } else if (adminView === 'manage') {
-    const items = getItems().slice().reverse();
     if (!items.length) {
       el.innerHTML = `<p style="color:var(--muted);text-align:center;padding:2rem 0">Nothing uploaded yet.</p>`;
       return;
@@ -218,8 +199,8 @@ function renderAdminBody() {
       <div class="manage-item">
         <div class="manage-thumb">
           ${item.dataUrl && item.type === 'photo'
-            ? `<img src="${item.dataUrl}" alt="" />`
-            : (item.type === 'video' ? '▶' : '📝')}
+           ? `<img src="${item.dataUrl}" alt="" />`
+            : (item.type === 'video'? '▶' : '📝')}
         </div>
         <div class="manage-info">
           <div class="manage-name">${esc(item.title)}</div>
@@ -228,8 +209,6 @@ function renderAdminBody() {
         <button class="btn-del" onclick="deleteItem('${item.id}')">Delete</button>
       </div>
     `).join('');
-
-  // ── SETTINGS TAB ──
   } else {
     el.innerHTML = `
       <div class="form-group">
@@ -251,18 +230,17 @@ function renderAdminBody() {
 }
 
 // ── UPLOAD HELPERS ───────────────────────────────
-
-function toggleFileField() {
+window.toggleFileField = function() {
   const t = document.getElementById('uType').value;
-  document.getElementById('fileField').style.display = (t === 'post') ? 'none' : 'block';
+  document.getElementById('fileField').style.display = (t === 'post')? 'none' : 'block';
 }
 
-function showFileName(input) {
+window.showFileName = function(input) {
   document.getElementById('uFileName').textContent =
-    input.files[0] ? input.files[0].name : '';
+    input.files[0]? input.files[0].name : '';
 }
 
-function handleDrop(e) {
+window.handleDrop = function(e) {
   e.preventDefault();
   document.getElementById('fileDrop').classList.remove('drag');
   const files = e.dataTransfer.files;
@@ -272,32 +250,26 @@ function handleDrop(e) {
   }
 }
 
-function doUpload() {
-  const type  = document.getElementById('uType').value;
+window.doUpload = async function() {
+  const type = document.getElementById('uType').value;
   const title = document.getElementById('uTitle').value.trim();
-  const desc  = document.getElementById('uDesc').value.trim();
-  const file  = (type !== 'post') ? document.getElementById('uFile').files[0] : null;
+  const desc = document.getElementById('uDesc').value.trim();
+  const file = (type!== 'post')? document.getElementById('uFile').files[0] : null;
 
-  if (!title)                    { showToast('Please enter a title.'); return; }
-  if (type !== 'post' && !file)  { showToast('Please select a file.'); return; }
+  if (!title) { showToast('Please enter a title.'); return; }
+  if (type!== 'post' &&!file) { showToast('Please select a file.'); return; }
 
-  const commit = (dataUrl) => {
-    const items = getItems();
-    items.push({
-      id: uid(), type, title, desc,
+  const commit = async (dataUrl) => {
+    await window.fs.addDoc(postsCol, {
+      type, title, desc,
       dataUrl: dataUrl || null,
-      date: Date.now()
+      date: window.fs.serverTimestamp()
     });
-    saveItems(items);
     showToast('Published successfully!');
-    // reset form fields
     document.getElementById('uTitle').value = '';
-    document.getElementById('uDesc').value  = '';
+    document.getElementById('uDesc').value = '';
     const fn = document.getElementById('uFileName');
     if (fn) fn.textContent = '';
-    renderGrid();
-    renderAdminShell();
-    renderAdminBody();
   };
 
   if (file) {
@@ -310,23 +282,18 @@ function doUpload() {
 }
 
 // ── DELETE ───────────────────────────────────────
-
-function deleteItem(id) {
+window.deleteItem = async function(id) {
   if (!confirm('Are you sure you want to delete this item?')) return;
-  saveItems(getItems().filter(i => i.id !== id));
-  renderGrid();
-  renderAdminShell();
-  renderAdminBody();
+  await window.fs.deleteDoc(window.fs.doc(window.db, "posts", id));
   showToast('Item deleted.');
 }
 
 // ── CHANGE PASSWORD ──────────────────────────────
-
-function changePass() {
+window.changePass = function() {
   const p1 = document.getElementById('newPw1').value;
   const p2 = document.getElementById('newPw2').value;
-  if (!p1)      { showToast('Enter a new password.'); return; }
-  if (p1 !== p2){ showToast('Passwords do not match.'); return; }
+  if (!p1) { showToast('Enter a new password.'); return; }
+  if (p1!== p2) { showToast('Passwords do not match.'); return; }
   localStorage.setItem(PASS_KEY, p1);
   showToast('Password updated successfully!');
   document.getElementById('newPw1').value = '';
@@ -334,29 +301,24 @@ function changePass() {
 }
 
 // ── LOGOUT ───────────────────────────────────────
-
-function doLogout() {
+window.doLogout = function() {
   sessionStorage.removeItem(SESSION_KEY);
   closeModal('adminModal');
   showToast('Signed out.');
 }
 
 // ── MODAL HELPERS ────────────────────────────────
-
-function openModal(id) {
+window.openModal = function(id) {
   document.getElementById(id).classList.add('open');
 }
-
-function closeModal(id) {
+window.closeModal = function(id) {
   document.getElementById(id).classList.remove('open');
 }
-
-function closeIfBg(e, id) {
+window.closeIfBg = function(e, id) {
   if (e.target.id === id) closeModal(id);
 }
 
 // ── TOAST ────────────────────────────────────────
-
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
@@ -365,26 +327,22 @@ function showToast(msg) {
 }
 
 // ── UTILITIES ────────────────────────────────────
-
-function uid() {
-  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-}
-
 function esc(s) {
   if (!s) return '';
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
-
 function fmtDate(ts) {
-  return new Date(ts).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'short', year: 'numeric'
-  });
+  if (!ts) return '';
+  const d = ts.toDate? ts.toDate() : new Date(ts);
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-// ── INIT ─────────────────────────────────────────
-
-renderGrid();
+// ── INIT: LIVE FIRESTORE LISTENER ────────────────
+window.fs.onSnapshot(
+  window.fs.query(postsCol, window.fs.orderBy("date", "desc")),
+  (snapshot) => {
+    items = snapshot.docs.map(d => ({ id: d.id,...d.data() }));
+    renderGrid();
+    if (adminView === 'manage') renderAdminBody();
+  }
+);
